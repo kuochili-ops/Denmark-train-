@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Øresundståg 4513 — 3D Model Viewer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #14181f; color: #f1f5f9; }
+    #canvas-container { width: 100%; height: 100%; position: relative; }
+
+    /* Top-left collapsible info pill */
+    .top-left { position: fixed; top: 14px; left: 14px; z-index: 20; display: flex; flex-direction: column; gap: 8px; }
+    .pill-btn {
+      background: rgba(18, 22, 30, 0.82);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+      transition: background 0.18s, transform 0.15s;
+      text-decoration: none;
+    }
+    .pill-btn:hover { background: rgba(34, 42, 56, 0.92); transform: translateY(-1px); }
+    .pill-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+    .info-card {
+      background: rgba(16, 20, 28, 0.88);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 14px;
+      padding: 14px 16px;
+      width: 280px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #cbd5e1;
+      display: none;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.35);
+    }
+    .info-card.open { display: block; }
+    .info-card h3 { font-size: 14px; color: #fff; margin-bottom: 6px; }
+    .info-card .meta { color: #94a3b8; font-size: 11.5px; margin-top: 8px; }
+
+    /* Top-right download button */
+    .top-right { position: fixed; top: 14px; right: 14px; z-index: 20; display: flex; gap: 8px; }
+    .download-btn { background: rgba(204, 34, 40, 0.9); border-color: rgba(255,255,255,0.22); }
+    .download-btn:hover { background: rgba(225, 42, 48, 0.98); }
+
+    /* Bottom collapsible settings bar */
+    .bottom-center {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 8px;
+    }
+    .controls-panel {
+      background: rgba(16, 20, 28, 0.88);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      padding: 12px;
+      max-width: 500px;
+      width: calc(100vw - 32px);
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.4);
+    }
+    .controls-panel.open { display: flex; }
+    .ctrl-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .ctrl-label { font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; width: 100%; margin-bottom: 2px; }
+    .ctrl-btn {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: #e2e8f0;
+      padding: 6px 11px;
+      border-radius: 8px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .ctrl-btn:hover { background: rgba(255,255,255,0.16); }
+    .ctrl-btn.active { background: #cc2228; border-color: #ef4444; color: #fff; font-weight: 600; }
+
+    #loading {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: rgba(14, 18, 25, 0.92); z-index: 30; font-size: 15px; color: #e2e8f0;
+      transition: opacity 0.35s;
+    }
+    #loading.hidden { opacity: 0; pointer-events: none; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="loading">載入 Øresundståg 4513 3D 模型中...</div>
+  <div id="canvas-container"></div>
+
+  <div class="top-left">
+    <button class="pill-btn" id="info-toggle"><span class="pill-dot"></span>Øresundståg 4513</button>
+    <div class="info-card" id="info-card">
+      <h3>Øresundståg X31K (4513)</h3>
+      <p>依據照片製作的程序化 glTF 2.0 (<code>.glb</code>) 3D 列車模型，包含經典黑色橡膠貫通門車頭（Gummitryne）、4513 編號、頭尾燈、連結器、紅色車門識別條、集電弓與轉向架。</p>
+      <div class="meta" id="model-stats">拖曳旋轉 · 滾輪縮放 · 右鍵平移</div>
+    </div>
+  </div>
+
+  <div class="top-right">
+    <a class="pill-btn download-btn" href="./oresundstag_4513.glb" download="oresundstag_4513.glb">⬇ 下載 .glb 模型</a>
+  </div>
+
+  <div class="bottom-center">
+    <div class="controls-panel" id="controls-panel">
+      <div class="ctrl-row">
+        <div class="ctrl-label">視角預設 Camera</div>
+        <button class="ctrl-btn active" data-cam="photo">照片視角</button>
+        <button class="ctrl-btn" data-cam="nose">車頭 4513 特寫</button>
+        <button class="ctrl-btn" data-cam="side">側面全景</button>
+        <button class="ctrl-btn" data-cam="roof">車頂集電弓</button>
+      </div>
+      <div class="ctrl-row">
+        <div class="ctrl-label">場景模式 Scene</div>
+        <button class="ctrl-btn active" data-scene="station">車站月台場景</button>
+        <button class="ctrl-btn" data-scene="studio">純淨展示台</button>
+        <button class="ctrl-btn" id="btn-autorotate">自動旋轉：關</button>
+      </div>
+    </div>
+    <button class="pill-btn" id="settings-toggle">⚙️ 設定・照片視角</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9aa6b2);
+    scene.fog = new THREE.FogExp2(0x9aa6b2, 0.011);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 300);
+    camera.position.set(5.6, 2.35, 24.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0.2, 1.9, 10.5);
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.minDistance = 3.5;
+    controls.maxDistance = 65;
+
+    // Lighting (overcast Nordic rainy daylight)
+    const hemiLight = new THREE.HemisphereLight(0xdbe7f5, 0x3b4248, 1.35);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.55);
+    dirLight.position.set(16, 26, 22);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 2;
+    dirLight.shadow.camera.far = 90;
+    const d = 28;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    const rimLight = new THREE.DirectionalLight(0xc8dcf0, 0.65);
+    rimLight.position.set(-18, 12, -16);
+    scene.add(rimLight);
+
+    // --- STATION DIORAMA GROUP ---
+    const stationGroup = new THREE.Group();
+    scene.add(stationGroup);
+
+    // Ballast ground
+    const groundGeo = new THREE.PlaneGeometry(140, 140);
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x3a3b3e, roughness: 0.92, metalness: 0.04 });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.22;
+    ground.receiveShadow = true;
+    stationGroup.add(ground);
+
+    // Steel Rails (standard gauge 1.435m -> +/- 0.7175m)
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x6f757c, metalness: 0.85, roughness: 0.28 });
+    const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x52504d, roughness: 0.9 });
+    const railGeo = new THREE.BoxGeometry(0.075, 0.16, 96);
+    [-0.7175, 0.7175].forEach(rx => {
+      const rail = new THREE.Mesh(railGeo, railMat);
+      rail.position.set(rx, -0.08, -2);
+      rail.receiveShadow = true;
+      stationGroup.add(rail);
+    });
+    // Sleepers
+    const sleeperGeo = new THREE.BoxGeometry(2.45, 0.14, 0.24);
+    for (let sz = -44; sz <= 44; sz += 0.68) {
+      const sleeper = new THREE.Mesh(sleeperGeo, sleeperMat);
+      sleeper.position.set(0, -0.21, sz);
+      sleeper.receiveShadow = true;
+      stationGroup.add(sleeper);
+    }
+
+    // Wet Concrete Station Platform on +X side (matching photo!)
+    const platMat = new THREE.MeshStandardMaterial({ color: 0x7c7872, roughness: 0.42, metalness: 0.08 });
+    const plat = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.92, 92), platMat);
+    plat.position.set(1.62 + 3.25, 0.24, -2);
+    plat.receiveShadow = true;
+    stationGroup.add(plat);
+
+    // Yellow tactile warning dots along platform edge (iconic in photo!)
+    const dotGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.012, 12);
+    const dotMat = new THREE.MeshStandardMaterial({ color: 0xe6b81c, roughness: 0.55 });
+    for (let dz = -30; dz <= 32; dz += 0.34) {
+      const dot = new THREE.Mesh(dotGeo, dotMat);
+      dot.position.set(2.38, 0.706, dz);
+      stationGroup.add(dot);
+    }
+    // White tactile paving strip
+    const whiteStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.01, 64),
+      new THREE.MeshStandardMaterial({ color: 0xd9d6ce, roughness: 0.6 })
+    );
+    whiteStrip.position.set(3.25, 0.705, 0);
+    stationGroup.add(whiteStrip);
+
+    // Overhead catenary contact wire at Y = 5.38
+    const wireMat = new THREE.MeshBasicMaterial({ color: 0x22262b });
+    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 96, 6), wireMat);
+    wire.rotation.x = Math.PI / 2;
+    wire.position.set(0, 5.345, -2);
+    stationGroup.add(wire);
+
+    // --- STUDIO FLOOR GROUP ---
+    const studioGroup = new THREE.Group();
+    studioGroup.visible = false;
+    const studioFloor = new THREE.Mesh(
+      new THREE.CircleGeometry(45, 64),
+      new THREE.MeshStandardMaterial({ color: 0x232934, roughness: 0.38, metalness: 0.25 })
+    );
+    studioFloor.rotation.x = -Math.PI / 2;
+    studioFloor.position.y = -0.005;
+    studioFloor.receiveShadow = true;
+    studioGroup.add(studioFloor);
+    const grid = new THREE.GridHelper(60, 60, 0x3b485c, 0x28313f);
+    grid.position.y = 0.002;
+    studioGroup.add(grid);
+    scene.add(studioGroup);
+
+    // --- LOAD GLB ---
+    const loader = new GLTFLoader();
+    loader.load('./oresundstag_4513.glb?t=' + Date.now(), (gltf) => {
+      const model = gltf.scene;
+      let triCount = 0;
+      model.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          if (obj.geometry.index) triCount += obj.geometry.index.count / 3;
+        }
+      });
+      scene.add(model);
+      document.getElementById('model-stats').textContent =
+        `三角形數：${Math.round(triCount).toLocaleString()} · 2 節車廂 · 拖曳旋轉 / 滾輪縮放`;
+      document.getElementById('loading').classList.add('hidden');
+    }, undefined, (err) => {
+      console.error(err);
+      document.getElementById('loading').textContent = '載入失敗：' + err.message;
+    });
+
+    // --- UI INTERACTIONS ---
+    const infoToggle = document.getElementById('info-toggle');
+    const infoCard = document.getElementById('info-card');
+    infoToggle.addEventListener('click', () => infoCard.classList.toggle('open'));
+
+    const settingsToggle = document.getElementById('settings-toggle');
+    const controlsPanel = document.getElementById('controls-panel');
+    settingsToggle.addEventListener('click', () => controlsPanel.classList.toggle('open'));
+
+    const camPresets = {
+      photo: { pos: [5.6, 2.35, 24.5], target: [0.2, 1.9, 10.5], label: '照片視角' },
+      nose:  { pos: [2.8, 2.1, 21.8],  target: [0.0, 2.1, 16.0], label: '車頭 4513' },
+      side:  { pos: [-38.0, 4.0, -1.8], target: [0.0, 2.0, -1.8], label: '側面全景' },
+      roof:  { pos: [8.5, 8.8, 4.5],   target: [0.0, 4.2, -4.5], label: '車頂集電弓' }
+    };
+
+    let targetCamPos = null;
+    let targetLookAt = null;
+
+    document.querySelectorAll('[data-cam]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.cam;
+        const p = camPresets[key];
+        targetCamPos = new THREE.Vector3(...p.pos);
+        targetLookAt = new THREE.Vector3(...p.target);
+        document.querySelectorAll('[data-cam]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        settingsToggle.textContent = '⚙️ 設定・' + p.label;
+        controlsPanel.classList.remove('open');
+      });
+    });
+
+    document.querySelectorAll('[data-scene]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.scene;
+        document.querySelectorAll('[data-scene]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        if (mode === 'station') {
+          stationGroup.visible = true;
+          studioGroup.visible = false;
+          scene.background.setHex(0x9aa6b2);
+          scene.fog = new THREE.FogExp2(0x9aa6b2, 0.011);
+        } else {
+          stationGroup.visible = false;
+          studioGroup.visible = true;
+          scene.background.setHex(0x161b24);
+          scene.fog = new THREE.FogExp2(0x161b24, 0.008);
+        }
+        controlsPanel.classList.remove('open');
+      });
+    });
+
+    const autoBtn = document.getElementById('btn-autorotate');
+    autoBtn.addEventListener('click', () => {
+      controls.autoRotate = !controls.autoRotate;
+      controls.autoRotateSpeed = 1.2;
+      autoBtn.textContent = '自動旋轉：' + (controls.autoRotate ? '開' : '關');
+      autoBtn.classList.toggle('active', controls.autoRotate);
+    });
+
+    controls.addEventListener('start', () => {
+      targetCamPos = null;
+      targetLookAt = null;
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (targetCamPos && targetLookAt) {
+        camera.position.lerp(targetCamPos, 0.08);
+        controls.target.lerp(targetLookAt, 0.08);
+        if (camera.position.distanceTo(targetCamPos) < 0.05) {
+          targetCamPos = null;
+          targetLookAt = null;
+        }
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
