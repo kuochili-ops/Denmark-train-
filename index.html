@@ -86,6 +86,25 @@
     .ctrl-btn:hover { background: rgba(255,255,255,0.16); }
     .ctrl-btn.active { background: #cc2228; border-color: #ef4444; color: #fff; font-weight: 600; }
 
+    .bottom-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .launch-btn {
+      background: rgba(22, 163, 74, 0.92);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+    .launch-btn:hover:not(:disabled) {
+      background: rgba(34, 197, 94, 0.98);
+    }
+    .launch-btn.busy {
+      background: rgba(217, 119, 6, 0.9);
+      cursor: default;
+      opacity: 0.92;
+    }
     #loading {
       position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
       background: rgba(14, 18, 25, 0.92); z-index: 30; font-size: 15px; color: #e2e8f0;
@@ -136,7 +155,10 @@
         <button class="ctrl-btn" id="btn-autorotate">自動旋轉：關</button>
       </div>
     </div>
-    <button class="pill-btn" id="settings-toggle">⚙️ 設定・照片視角</button>
+    <div class="bottom-bar">
+      <button class="pill-btn launch-btn" id="launch-btn">🚆 起動發車</button>
+      <button class="pill-btn" id="settings-toggle">⚙️ 設定・照片視角</button>
+    </div>
   </div>
 
   <script type="module">
@@ -357,10 +379,13 @@
     signGroup.add(depMesh);
 
     let lastDepSec = -1;
-    function updateDepartureBoard(now) {
+    let lastDepState = '';
+    let trainState = 'docked'; // 'docked' | 'departing' | 'waiting' | 'arriving'
+    function updateDepartureBoard(now, force = false) {
       const sec = now.getSeconds();
-      if (sec === lastDepSec) return;
+      if (!force && sec === lastDepSec && trainState === lastDepState) return;
       lastDepSec = sec;
+      lastDepState = trainState;
       const ctx = depBoard.ctx;
       const w = depBoard.canvas.width, h = depBoard.canvas.height;
       const hh = String(now.getHours()).padStart(2, '0');
@@ -389,9 +414,23 @@
       ctx.font = 'bold 36px "Segoe UI", Arial, sans-serif';
       ctx.fillText('4513  København H', 18, 106);
 
-      ctx.fillStyle = '#22c55e';
-      ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif';
-      ctx.fillText('● I RUTE  ·  Næste: Tårnby', 18, 168);
+      if (trainState === 'departing') {
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif';
+        ctx.fillText('● AFGÅR · 列車離站中', 18, 168);
+      } else if (trainState === 'waiting') {
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif';
+        ctx.fillText('● NÆSTE TOG · 即將進站', 18, 168);
+      } else if (trainState === 'arriving') {
+        ctx.fillStyle = '#a3e635';
+        ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif';
+        ctx.fillText('● ANKOMMER · 列車進站中', 18, 168);
+      } else {
+        ctx.fillStyle = '#22c55e';
+        ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif';
+        ctx.fillText('● I RUTE  ·  Næste: Tårnby', 18, 168);
+      }
 
       ctx.strokeStyle = '#334155';
       ctx.lineWidth = 6;
@@ -540,9 +579,11 @@
     scene.add(studioGroup);
 
     // --- LOAD GLB ---
+    let trainModel = null;
     const loader = new GLTFLoader();
     loader.load('./oresundstag_4513.glb?t=' + Date.now(), (gltf) => {
       const model = gltf.scene;
+      trainModel = model;
       let triCount = 0;
       model.traverse((obj) => {
         if (obj.isMesh) {
@@ -621,6 +662,77 @@
       autoBtn.classList.toggle('active', controls.autoRotate);
     });
 
+    // --- TRAIN DEPARTURE & ARRIVAL CYCLE ---
+    const launchBtn = document.getElementById('launch-btn');
+    let stateTimer = 0;
+    let trainSpeed = 0;
+    const DEPART_CLEAR_Z = 95;
+    const ARRIVE_START_Z = -105;
+    const WAIT_DURATION = 2.0;
+
+    function setLaunchUI(text, busy) {
+      launchBtn.textContent = text;
+      launchBtn.disabled = busy;
+      launchBtn.classList.toggle('busy', busy);
+    }
+
+    launchBtn.addEventListener('click', () => {
+      if (!trainModel || trainState !== 'docked') return;
+      trainState = 'departing';
+      trainSpeed = 0.6;
+      stateTimer = 0;
+      setLaunchUI('🚆 列車離站中...', true);
+      updateDepartureBoard(new Date(), true);
+    });
+
+    function updateTrainMotion(dt) {
+      if (!trainModel || trainState === 'docked') return;
+
+      if (trainState === 'departing') {
+        // Smooth railway acceleration forward (+Z)
+        trainSpeed = Math.min(28, trainSpeed + dt * 5.2);
+        trainModel.position.z += trainSpeed * dt;
+        // Subtle rail vibration
+        trainModel.position.y = Math.sin(performance.now() * 0.025) * 0.004 * Math.min(1, trainSpeed / 12);
+        if (trainModel.position.z >= DEPART_CLEAR_Z) {
+          trainModel.visible = false;
+          trainState = 'waiting';
+          stateTimer = 0;
+          setLaunchUI('⏳ 下一班列車即將進站...', true);
+          updateDepartureBoard(new Date(), true);
+        }
+      } else if (trainState === 'waiting') {
+        stateTimer += dt;
+        if (stateTimer >= WAIT_DURATION) {
+          trainModel.position.z = ARRIVE_START_Z;
+          trainModel.position.y = 0;
+          trainModel.visible = true;
+          trainState = 'arriving';
+          trainSpeed = 24;
+          setLaunchUI('🚆 新列車進站靠站中...', true);
+          updateDepartureBoard(new Date(), true);
+        }
+      } else if (trainState === 'arriving') {
+        // Smooth railway deceleration to exact stop at z = 0
+        const distLeft = -trainModel.position.z;
+        // Target speed proportional to sqrt(2 * a * d) for natural braking feel
+        const targetSpeed = Math.min(24, Math.max(0.8, Math.sqrt(Math.max(0, distLeft) * 6.8)));
+        trainSpeed += (targetSpeed - trainSpeed) * Math.min(1, dt * 4.5);
+        trainModel.position.z += trainSpeed * dt;
+        trainModel.position.y = Math.sin(performance.now() * 0.025) * 0.003 * Math.min(1, trainSpeed / 12);
+        if (trainModel.position.z >= 0) {
+          trainModel.position.z = 0;
+          trainModel.position.y = 0;
+          trainSpeed = 0;
+          trainState = 'docked';
+          setLaunchUI('🚆 起動發車', false);
+          updateDepartureBoard(new Date(), true);
+        }
+      }
+    }
+
+    const animClock = new THREE.Clock();
+
     controls.addEventListener('start', () => {
       targetCamPos = null;
       targetLookAt = null;
@@ -634,7 +746,9 @@
 
     function animate() {
       requestAnimationFrame(animate);
+      const dt = Math.min(animClock.getDelta(), 0.05);
       updateStationClock();
+      updateTrainMotion(dt);
       if (targetCamPos && targetLookAt) {
         camera.position.lerp(targetCamPos, 0.08);
         controls.target.lerp(targetLookAt, 0.08);
